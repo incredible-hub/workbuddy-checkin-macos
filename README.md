@@ -37,7 +37,19 @@ raise AuthError("RUNTIME_NOT_FOUND")
 
 ## 安装
 
-### 方式一：让 WorkBuddy 自己装（最省事）
+### 方式一：一条命令
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/incredible-hub/workbuddy-checkin-macos/main/install.sh | bash
+```
+
+要顺便注册每天 00:05 / 09:05 / 13:05 的定时任务（零 Token），加一个参数：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/incredible-hub/workbuddy-checkin-macos/main/install.sh | bash -s -- --launchd
+```
+
+### 方式二：让 WorkBuddy 自己装
 
 在 WorkBuddy 里发这句话：
 
@@ -45,7 +57,7 @@ raise AuthError("RUNTIME_NOT_FOUND")
 请帮我安装这个技能：https://github.com/incredible-hub/workbuddy-checkin-macos
 ```
 
-### 方式二：命令行
+### 方式三：命令行
 
 ```bash
 mkdir -p ~/.workbuddy/skills
@@ -53,7 +65,7 @@ git clone https://github.com/incredible-hub/workbuddy-checkin-macos.git \
   ~/.workbuddy/skills/workbuddy-checkin
 ```
 
-### 方式三：下载解压
+### 方式四：下载解压
 
 下载仓库 zip，解压到 `~/.workbuddy/skills/workbuddy-checkin/`。
 
