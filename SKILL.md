@@ -77,13 +77,16 @@ WorkBuddy 桌面端登录后会把会话写到本机。`auth.accessToken` 有**�
 ## 文件结构
 
 ```
-workbuddy-checkin-skill/
+workbuddy-checkin/
 ├── SKILL.md                   # 本文件：技能说明（WorkBuddy 读它来触发与执行）
 ├── README.md                  # 仓库落地页：面向人的安装与用法
+├── MACOS-SETUP.md             # macOS 安装、日志位置、定时与排错
 ├── SECURITY-AUDIT.md          # 安全审计报告（0 个 P0/P1）
+├── install.sh                 # macOS 一键安装（--launchd 可顺带注册定时）
 ├── LICENSE                    # MIT
 ├── scripts/
 │   ├── workbuddy_checkin.py   # 核心脚本：凭据 → 查状态 → 领取（幂等）
+│   ├── schedule.sh            # macOS 定时任务注册 / 查看 / 卸载（launchd）
 │   └── install-task.ps1       # Windows 计划任务一键安装 / 卸载
 └── references/
     ├── credential-bridge.md   # 凭据格式与 sym-v1 解密桥原理
@@ -139,60 +142,60 @@ python scripts/workbuddy_checkin.py daily
 `"result": "CLAIMED"`。`claim` 已实测到服务端对写请求的**鉴权通过**（鉴权失败会返回 401，
 而不是 10001），因此请求构造正确性已经得到证明。
 
-## 在 WorkBuddy 里用（Agent 自动化）
+## 自动签到：直接配好，不要只给命令
 
-把本目录作为工作目录新建任务，粘贴：
+用户要求「每天自动签到」时，**先帮他配好，再汇报结果**，不要把命令丢给用户让他自己敲。按下面的顺序执行，两种方式只启用一种。
 
+### 第 1 步：优先系统定时（零 Token，不依赖客户端运行）
+
+```bash
+bash scripts/schedule.sh install --time 00:05,09:05,13:05
 ```
-学习 SKILL.md，并帮我配置 WorkBuddy 每日自动签到，返回执行结果。
+
+按最后一行 `RESULT=` 判断：
+
+| RESULT | 含义 | 下一步 |
+|---|---|---|
+| `OK` | 已注册成功 | 用 `schedule.sh status` 确认，结束 |
+| `DENIED` | 系统拒绝注册（终端缺权限 / 宿主受限） | 转第 2 步 |
+| `UNSUPPORTED` | 当前平台不支持 launchd | Windows 改用 `scripts/install-task.ps1`，否则转第 2 步 |
+
+管理命令：
+
+```bash
+bash scripts/schedule.sh status     # 查看是否已注册
+bash scripts/schedule.sh remove     # 卸载
 ```
 
-WorkBuddy 会读取 `SKILL.md`、执行 `scripts/workbuddy_checkin.py`、并按需调用 `automation_update`
-创建 recurring 自动化。多时间点可用单条 RRULE 表达：
+时间点默认 `00:05,09:05,13:05`，用户指定了就换成用户的。多时间点是必要的：电脑休眠或关机时那一刻不执行，多设几个点，任一时刻开机都能补上（脚本幂等，重复运行无副作用）。
+
+### 第 2 步：系统定时不可用时，降级到 WorkBuddy 自动化
+
+调用 `automation_update` 建一条 recurring 自动化：
 
 ```jsonc
 {
-  "name": "WorkBuddy 每日积分签到",
+  "name": "WorkBuddy 每日签到",
   "scheduleType": "recurring",
-  "rrule": "FREQ=DAILY;BYHOUR=0,9,13,18,21;BYMINUTE=5",
+  "rrule": "FREQ=DAILY;BYHOUR=9;BYMINUTE=5",
   "status": "ACTIVE",
-  "prompt": "运行 python scripts/workbuddy_checkin.py daily，读取输出并汇报：领取了多少积分 / 今日已签到 / 令牌失效需打开客户端刷新。"
+  "prompt": "运行 <python 绝对路径> <脚本绝对路径> daily，读取输出的 JSON 汇报：CLAIMED 说「已领取 N 积分，连续 N 天」；ALREADY 说「今日已签到」并附连签天数；AUTH_REJECTED 提醒我打开客户端刷新登录态。"
 }
 ```
 
-> 注意：自动化会用一次 Agent 对话，**成本高于本地定时任务**。追求零成本请用下面的系统级定时。
+两点必须如实告知用户：
 
-## 设置定时任务（零 Token，推荐）
+- 这种方式**每次运行消耗一次模型调用**，成本高于系统定时。
+- 单条 RRULE 的 `BYHOUR` 只接受单个整数，要多个时刻得建多条自动化。
 
-电脑非全天开机时，配置多个时间点幂等补签——只要任一时刻开机就能签上。
+### 切换方式前先关掉旧的
 
-### Windows（任务计划程序）
+`schedule.sh remove` 与删除自动化二选一，不要两套并行——脚本本身幂等，重复跑不会多领，但会白费一次模型调用。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install-task.ps1
-```
+### 汇报时说清楚三件事
 
-会注册两个任务：`WorkBuddyAutoSignin`（每天 00:05）与 `WorkBuddyAutoSigninPoll`
-（01/05/09/13/17/21 各一次，已签则静默）。卸载：
+用的是哪种方式、设在几点、记录在哪看（`scripts/signin.log` 与客户端「Buddy 加油站」）。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install-task.ps1 -Uninstall
-```
-
-用多个独立 Daily 触发器而不是「每天一次 + 每 N 小时重复」，是因为重复实例一旦错过
-（关机/睡眠）就永久跳过，独立触发器则每次错过都有机会补跑。
-
-### macOS / Linux（crontab）
-
-```bash
-crontab -e
-5 0,9,13,18,21 * * * /usr/bin/python3 /path/to/scripts/workbuddy_checkin.py silent >> /path/to/signin.log 2>&1
-```
-
-### macOS（launchd）
-
-写 `~/Library/LaunchAgents/com.user.workbuddy-checkin-skill.plist`，`StartCalendarInterval`
-用数组配置多时间点，然后 `launchctl load` 该 plist。
 
 ## 命令一览
 
