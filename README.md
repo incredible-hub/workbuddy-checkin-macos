@@ -110,7 +110,19 @@ tail -f ~/.workbuddy/skills/workbuddy-checkin/scripts/signin.log
 
 ### macOS（launchd，零 Token）
 
-新建 `~/Library/LaunchAgents/com.user.workbuddy-checkin.plist`，`StartCalendarInterval` 用数组配置多个时间点：
+用仓库自带的管理脚本，它会生成 plist、校验语法、再交给 `launchctl`：
+
+```bash
+cd ~/.workbuddy/skills/workbuddy-checkin
+bash scripts/schedule.sh install                     # 默认 00:05 / 09:05 / 13:05
+bash scripts/schedule.sh install --time 00:05,12:30  # 自定义时间
+bash scripts/schedule.sh status                      # 查看当前状态
+bash scripts/schedule.sh remove                      # 卸载
+```
+
+最后一行输出 `RESULT=OK`（已注册）或 `RESULT=DENIED`（被系统拒）。**返回 `DENIED` 时，plist 其实已经写好了，把提示里那条 `launchctl bootstrap` 命令拿到系统「终端.app」里执行一次即可。**
+
+想手工配置也可以，plist 关键字段如下：
 
 ```xml
 <key>ProgramArguments</key>
